@@ -35,7 +35,16 @@ export async function POST(request: Request) {
   // case (the endpoint is new or already this user's).
   try {
     const admin = createAdminClient();
-    await admin.from("push_subscriptions").delete().eq("endpoint", endpoint).neq("user_id", user.id);
+    // Matching the keys too (not just the endpoint) is what makes this
+    // "proof of holding the device's subscription" rather than letting
+    // anyone who learned an endpoint URL delete another user's row.
+    await admin
+      .from("push_subscriptions")
+      .delete()
+      .eq("endpoint", endpoint)
+      .eq("p256dh", p256dh)
+      .eq("auth", auth)
+      .neq("user_id", user.id);
   } catch {
     // Fall through.
   }
