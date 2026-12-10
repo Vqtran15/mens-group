@@ -3,12 +3,14 @@
 import { useRouter } from "next/navigation";
 import { SignOut } from "@phosphor-icons/react";
 import { createClient } from "@/lib/supabase/client";
+import { removePushSubscriptionOnSignOut } from "@/lib/push/subscribe";
 
 export function SignOutButton() {
   const router = useRouter();
 
   async function handleSignOut() {
     const supabase = createClient();
+    await removePushSubscriptionOnSignOut();
     await supabase.auth.signOut();
     router.push("/sign-in");
     router.refresh();

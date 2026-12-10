@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3";
+import { isAuthorizedWebhook, unauthorizedResponse } from "../_shared/webhookAuth.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -13,6 +14,7 @@ webpush.setVapidDetails(
 );
 
 Deno.serve(async (req) => {
+  if (!isAuthorizedWebhook(req)) return unauthorizedResponse();
   const payload = await req.json();
   const recordId = (payload.record as { id?: string })?.id;
   if (!recordId) {
@@ -37,7 +39,7 @@ Deno.serve(async (req) => {
   // (who should be notified) comes from the chat_messages row it points at.
   const { data: message } = await supabase
     .from("chat_messages")
-    .select("id, created_by")
+    .select("id, created_by, group_id")
     .eq("id", reaction.message_id)
     .single();
 
@@ -57,8 +59,10 @@ Deno.serve(async (req) => {
 
   const { data: subscriptions } = await supabase
     .from("push_subscriptions")
-    .select("id, endpoint, p256dh, auth")
-    .eq("user_id", message.created_by);
+    .select("id, endpoint, p256dh, auth, profiles!inner(group_id)")
+    .eq("user_id", message.created_by)
+    // Skip if the author has since left/been removed from this group.
+    .eq("profiles.group_id", message.group_id);
 
   const notification = JSON.stringify({
     title: reactor?.display_name ?? "Men's Group",

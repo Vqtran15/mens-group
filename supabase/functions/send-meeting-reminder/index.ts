@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3";
+import { isAuthorizedWebhook, unauthorizedResponse } from "../_shared/webhookAuth.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -115,7 +116,8 @@ function isSameCalendarDay(a: Date, b: Date, timeZone: string): boolean {
   return aInZone.year === bInZone.year && aInZone.month === bInZone.month && aInZone.day === bInZone.day;
 }
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
+  if (!isAuthorizedWebhook(req)) return unauthorizedResponse();
   const { data: schedules } = await supabase
     .from("meeting_schedule")
     .select("*")
@@ -155,8 +157,10 @@ Deno.serve(async () => {
 
     const { data: subscriptions } = await supabase
       .from("push_subscriptions")
-      .select("id, endpoint, p256dh, auth")
-      .eq("group_id", schedule.group_id);
+      .select("id, endpoint, p256dh, auth, profiles!inner(group_id)")
+      // Current group membership, not the possibly-stale group_id stored
+      // on the subscription row (see send-chat-push).
+      .eq("profiles.group_id", schedule.group_id);
 
     // A 24h-out window almost always lands on the calendar day before the
     // meeting, but a group whose timezone offset differs enough from the

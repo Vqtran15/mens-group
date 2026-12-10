@@ -189,7 +189,14 @@ export const MessageBubble = memo(function MessageBubble({
               <Button variant="secondary" onClick={onCancelEdit}>
                 Cancel
               </Button>
-              <Button onClick={() => onSaveEdit(message.id, editValue)}>Save</Button>
+              {/* An edit can't blank out a text-only message - that would
+                  leave an empty bubble. Photo messages can drop their caption. */}
+              <Button
+                disabled={!editValue.trim() && message.image_urls.length === 0}
+                onClick={() => onSaveEdit(message.id, editValue)}
+              >
+                Save
+              </Button>
             </div>
           </div>
         ) : (

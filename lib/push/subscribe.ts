@@ -50,3 +50,25 @@ export async function unsubscribeFromPush(): Promise<void> {
   const supabase = createClient();
   await supabase.from("push_subscriptions").delete().eq("endpoint", endpoint);
 }
+
+// Called right before signing out (while the session still exists, so RLS
+// still lets this user delete their own row). Without it, a signed-out
+// device keeps receiving the group's chat pushes - message text included -
+// and a different account signing in on the same device couldn't claim the
+// endpoint. Uses getRegistration() rather than serviceWorker.ready, which
+// never resolves when no worker is registered and would hang sign-out.
+// Best-effort: a failure here must never block signing out.
+export async function removePushSubscriptionOnSignOut(): Promise<void> {
+  try {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    const registration = await navigator.serviceWorker.getRegistration();
+    const subscription = await registration?.pushManager.getSubscription();
+    if (!subscription) return;
+
+    const supabase = createClient();
+    await supabase.from("push_subscriptions").delete().eq("endpoint", subscription.endpoint);
+    await subscription.unsubscribe();
+  } catch {
+    // Ignore - sign-out proceeds regardless.
+  }
+}

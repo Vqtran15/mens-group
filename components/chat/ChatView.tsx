@@ -90,6 +90,10 @@ export function ChatView() {
   const [loadingMoreHistory, setLoadingMoreHistory] = useState(false);
   const [firstUnreadId, setFirstUnreadId] = useState<string | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState("");
+  // Brief banner for an edit/delete that failed to save - both update the
+  // screen optimistically, so without this a failure was invisible until
+  // the change quietly reverted on the next refresh.
+  const [actionError, setActionError] = useState<string | null>(null);
   const [memberNames, setMemberNames] = useState<string[]>([]);
 
   const profilesRef = useRef<
@@ -304,11 +308,19 @@ export function ChatView() {
           "postgres_changes",
           { event: "DELETE", schema: "public", table: "message_reactions" },
           (payload) => {
-            const row = payload.old as Reaction;
-            setReactionsByMessage((prev) => ({
-              ...prev,
-              [row.message_id]: (prev[row.message_id] ?? []).filter((r) => r.id !== row.id),
-            }));
+            // message_reactions uses the default replica identity, so a
+            // DELETE's payload.old only carries the primary key - message_id
+            // is undefined here. Find the reaction by id across all messages.
+            const removedId = (payload.old as Partial<Reaction>).id;
+            if (!removedId) return;
+            setReactionsByMessage((prev) => {
+              for (const [messageId, reactions] of Object.entries(prev)) {
+                if (reactions.some((r) => r.id === removedId)) {
+                  return { ...prev, [messageId]: reactions.filter((r) => r.id !== removedId) };
+                }
+              }
+              return prev;
+            });
           }
         )
         .subscribe();
@@ -362,7 +374,18 @@ export function ChatView() {
           (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
         );
       });
-      setReactionsByMessage((prev) => ({ ...prev, ...grouped }));
+      // Replace (not merge) reactions for every message in the refetched
+      // window - grouped only has entries for messages that still have
+      // reactions, so a plain merge left a reaction removed while
+      // disconnected stuck on screen when it was that message's last one.
+      setReactionsByMessage((prev) => {
+        const next = { ...prev };
+        for (const m of fresh) {
+          if (grouped[m.id]) next[m.id] = grouped[m.id];
+          else delete next[m.id];
+        }
+        return next;
+      });
 
       const newImageRefs = fresh.flatMap((m) => m.image_urls);
       if (newImageRefs.length > 0) {
@@ -797,12 +820,26 @@ export function ChatView() {
 
   const handleSaveEdit = useCallback(async (messageId: string, newBody: string) => {
     const supabase = createClient();
+    const original = messagesRef.current.find((m) => m.id === messageId);
+    if (!original) return;
     const editedAt = new Date().toISOString();
     setMessages((prev) =>
       prev.map((m) => (m.id === messageId ? { ...m, body: newBody, edited_at: editedAt } : m))
     );
     setEditingMessageId(null);
-    await supabase.from("chat_messages").update({ body: newBody, edited_at: editedAt }).eq("id", messageId);
+    // .select() so an update RLS silently filtered out (0 rows, no error)
+    // also counts as a failure.
+    const { data, error } = await supabase
+      .from("chat_messages")
+      .update({ body: newBody, edited_at: editedAt })
+      .eq("id", messageId)
+      .select("id");
+    if (error || !data?.length) {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === messageId ? { ...m, body: original.body, edited_at: original.edited_at } : m))
+      );
+      setActionError("Couldn't save your edit. Check your connection and try again.");
+    }
   }, []);
 
   async function handleDeleteMessage(message: PendingChatMessage) {
@@ -820,8 +857,33 @@ export function ChatView() {
     // left alone now too, unlike a real delete: the whole point of
     // archiving is staying restorable, and a restored message with its
     // images already scrubbed from the bucket would just be broken.
-    await supabase.from("chat_messages").update({ archived_at: new Date().toISOString() }).eq("id", messageId);
+    const removedReactions = reactionsByMessageRef.current[messageId];
+    const { data, error } = await supabase
+      .from("chat_messages")
+      .update({ archived_at: new Date().toISOString() })
+      .eq("id", messageId)
+      .select("id");
+    if (error || !data?.length) {
+      // Put it back where it was (sorted by time) along with its reactions.
+      setMessages((prev) =>
+        prev.some((m) => m.id === messageId)
+          ? prev
+          : [...prev, message].sort(
+              (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+            )
+      );
+      if (removedReactions?.length) {
+        setReactionsByMessage((prev) => ({ ...prev, [messageId]: removedReactions }));
+      }
+      setActionError("Couldn't delete that message. Check your connection and try again.");
+    }
   }
+
+  useEffect(() => {
+    if (!actionError) return;
+    const timer = setTimeout(() => setActionError(null), 5000);
+    return () => clearTimeout(timer);
+  }, [actionError]);
 
   const messagesById = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   const actionSheetMessage = actionSheetMessageId ? messagesById.get(actionSheetMessageId) : null;
@@ -834,6 +896,17 @@ export function ChatView() {
       <div aria-live="polite" className="sr-only">
         {liveAnnouncement}
       </div>
+      {actionError && (
+        <div
+          role="alert"
+          className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-2xl border border-accent/30 bg-accent/10 px-3 py-2 text-sm text-accent"
+        >
+          <p>{actionError}</p>
+          <button type="button" onClick={() => setActionError(null)} aria-label="Dismiss" className="shrink-0 font-medium">
+            OK
+          </button>
+        </div>
+      )}
       <div className="relative min-h-0 flex-1">
         <div
           ref={containerRef}

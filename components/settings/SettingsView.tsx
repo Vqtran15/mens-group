@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { ConfirmSheet } from "@/components/ui/ConfirmSheet";
 import { SignOutButton } from "@/components/SignOutButton";
 import { uploadAvatar } from "@/lib/supabase/uploadAvatar";
+import { removePushSubscriptionOnSignOut } from "@/lib/push/subscribe";
 import { cn } from "@/lib/utils";
 
 const fieldClass =
@@ -230,6 +231,7 @@ export function SettingsView() {
     // The group (and this account's own membership in it) is gone, so there's
     // nothing left for this session to show - sign out rather than leave the
     // app sitting on a now-groupless profile with no recovery flow yet.
+    await removePushSubscriptionOnSignOut();
     await supabase.auth.signOut();
     router.push("/sign-in");
     router.refresh();
@@ -249,6 +251,9 @@ export function SettingsView() {
     }
 
     setDeleteAccountConfirmOpen(false);
+    // The server-side row is already gone with the account; this just drops
+    // the browser-level subscription so the device stops holding it.
+    await removePushSubscriptionOnSignOut();
     // The account is already gone server-side at this point, so the auth
     // server has nothing left to invalidate - signOut()'s own network call
     // predictably 403s. It still clears the local session either way, which
