@@ -96,14 +96,17 @@ export const MessageComposer = forwardRef<HTMLTextAreaElement, {
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
-  // Enter sends, Shift+Enter inserts a newline - matches the convention
-  // every other modern chat app uses once the input can hold multiple lines.
+  // On desktop, Enter sends and Shift+Enter inserts a newline. On touch
+  // devices (phones/tablets) there's no easy Shift+Enter, so the keyboard's
+  // return key inserts a newline and the send button is the only way to send.
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Escape" && mention) {
       setMention(null);
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey) {
+    const isTouchDevice =
+      typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+    if (e.key === "Enter" && !e.shiftKey && !isTouchDevice && !e.nativeEvent.isComposing) {
       e.preventDefault();
       e.currentTarget.form?.requestSubmit();
     }
@@ -237,8 +240,12 @@ export const MessageComposer = forwardRef<HTMLTextAreaElement, {
             would escape past it and stack behind the *page's* background
             instead of just behind its own siblings - making the whole pill
             invisible (this is exactly what happened without it). */}
-        <form onSubmit={handleSubmit} className="relative isolate flex items-center gap-1 rounded-full p-1.5">
-          <div className="absolute inset-0 -z-10 overflow-hidden rounded-full border border-border/60 bg-white/80 shadow-sm backdrop-blur-lg" />
+        {/* Fixed 26px radius instead of rounded-full: at one line (~52px tall)
+            it's still a perfect pill, but as the textarea grows it becomes a
+            rounded rectangle rather than a stretched lozenge. items-end keeps
+            the attach/emoji/send buttons pinned to the bottom row. */}
+        <form onSubmit={handleSubmit} className="relative isolate flex items-end gap-1 rounded-[26px] p-1.5">
+          <div className="absolute inset-0 -z-10 overflow-hidden rounded-[26px] border border-border/60 bg-white/80 shadow-sm backdrop-blur-lg" />
           <input
             ref={fileInputRef}
             type="file"
@@ -251,11 +258,15 @@ export const MessageComposer = forwardRef<HTMLTextAreaElement, {
             type="button"
             onClick={() => fileInputRef.current?.click()}
             aria-label="Attach photos"
-            className="shrink-0 rounded-full p-2 text-secondary transition-colors hover:bg-surface-muted"
+            // mb-0.5/mb-px below: with items-end, these offset each button so
+            // its icon stays centered on a single 40px-tall textarea line.
+            className="mb-0.5 shrink-0 rounded-full p-2 text-secondary transition-colors hover:bg-surface-muted"
           >
             <ImageIcon size={20} />
           </button>
-          <EmojiPickerPopover onSelect={(emoji) => setBody((b) => b + emoji)} />
+          <div className="mb-0.5 shrink-0">
+            <EmojiPickerPopover onSelect={(emoji) => setBody((b) => b + emoji)} />
+          </div>
           <div className="relative min-w-0 flex-1">
             {mentionMatches.length > 0 && (
               <div className="absolute bottom-full left-0 z-20 mb-2 w-56 overflow-hidden rounded-2xl border border-border bg-white shadow-xl">
@@ -279,6 +290,7 @@ export const MessageComposer = forwardRef<HTMLTextAreaElement, {
               onKeyDown={handleKeyDown}
               placeholder="Message..."
               rows={1}
+              enterKeyHint="enter"
               // No border/background of its own now - the form itself is the
               // pill, so a nested one here would look like a pill-in-a-pill.
               className="max-h-36 w-full resize-none overflow-y-auto bg-transparent px-2 py-2 outline-none"
@@ -289,7 +301,7 @@ export const MessageComposer = forwardRef<HTMLTextAreaElement, {
             type="submit"
             disabled={!body.trim() && imageFiles.length === 0}
             aria-label="Send message"
-            className="shrink-0 rounded-full bg-primary p-2.5 text-white shadow-md shadow-primary/30 disabled:opacity-60"
+            className="mb-px shrink-0 rounded-full bg-primary p-2.5 text-white shadow-md shadow-primary/30 disabled:opacity-60"
           >
             <PaperPlaneTilt size={18} weight="fill" />
           </motion.button>
