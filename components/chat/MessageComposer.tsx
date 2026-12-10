@@ -5,7 +5,6 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { At, Image as ImageIcon, PaperPlaneTilt, X } from "@phosphor-icons/react";
-import { EmojiPickerPopover } from "@/components/chat/EmojiPickerPopover";
 import type { ChatMessage } from "@/lib/types";
 
 // Caps how tall the composer can grow before it scrolls internally instead -
@@ -60,7 +59,7 @@ export const MessageComposer = forwardRef<HTMLTextAreaElement, {
   const isChatRoute = pathname === "/chat";
 
   // Re-measures on every change to body, not just keystrokes in this field -
-  // the emoji picker and "replying to" state both set body programmatically,
+  // restoring a saved draft and "replying to" state both set body programmatically,
   // which wouldn't otherwise fire a native input event to trigger a resize.
   useEffect(() => {
     const el = bodyInputRef.current;
@@ -227,7 +226,7 @@ export const MessageComposer = forwardRef<HTMLTextAreaElement, {
             ))}
           </div>
         )}
-        {/* The whole bar - attach, emoji, input, send - is one pill, rather
+        {/* The whole bar - attach, input, send - is one pill, rather
             than a plain input pill sitting inside a separate flush bar. The
             pill's background/blur is a separate absolutely-positioned layer
             (clipped via its own overflow-hidden, fixing backdrop-blur's
@@ -243,7 +242,7 @@ export const MessageComposer = forwardRef<HTMLTextAreaElement, {
         {/* Fixed 26px radius instead of rounded-full: at one line (~52px tall)
             it's still a perfect pill, but as the textarea grows it becomes a
             rounded rectangle rather than a stretched lozenge. items-end keeps
-            the attach/emoji/send buttons pinned to the bottom row. */}
+            the attach/send buttons pinned to the bottom row. */}
         <form onSubmit={handleSubmit} className="relative isolate flex items-end gap-1 rounded-[26px] p-1.5">
           <div className="absolute inset-0 -z-10 overflow-hidden rounded-[26px] border border-border/60 bg-white/80 shadow-sm backdrop-blur-lg" />
           <input
@@ -264,9 +263,6 @@ export const MessageComposer = forwardRef<HTMLTextAreaElement, {
           >
             <ImageIcon size={20} />
           </button>
-          <div className="mb-0.5 shrink-0">
-            <EmojiPickerPopover onSelect={(emoji) => setBody((b) => b + emoji)} />
-          </div>
           <div className="relative min-w-0 flex-1">
             {mentionMatches.length > 0 && (
               <div className="absolute bottom-full left-0 z-20 mb-2 w-56 overflow-hidden rounded-2xl border border-border bg-white shadow-xl">

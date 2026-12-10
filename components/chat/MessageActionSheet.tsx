@@ -5,8 +5,7 @@ import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowBendUpLeft, Copy, PencilSimple, Trash, DotsThreeOutline } from "@phosphor-icons/react";
 
-// Keeps emoji-picker-react's ~150KB+ bundle out of the initial /chat load -
-// see EmojiPickerPopover.tsx for the same pattern.
+// Keeps emoji-picker-react's ~150KB+ bundle out of the initial /chat load.
 const FullEmojiPicker = dynamic(
   () => import("@/components/chat/FullEmojiPicker").then((m) => m.FullEmojiPicker),
   { ssr: false, loading: () => <div className="h-[360px] w-full animate-pulse bg-surface-muted" /> }
