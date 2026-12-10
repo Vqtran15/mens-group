@@ -10,6 +10,7 @@ import { resolveChatPhotoUrls } from "@/lib/supabase/resolveChatPhotoUrls";
 import { MessageBubble } from "@/components/chat/MessageBubble";
 import { MessageComposer } from "@/components/chat/MessageComposer";
 import { MessageActionSheet } from "@/components/chat/MessageActionSheet";
+import { AddressActionSheet } from "@/components/chat/AddressActionSheet";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ConfirmSheet } from "@/components/ui/ConfirmSheet";
@@ -94,6 +95,8 @@ export function ChatView() {
   // screen optimistically, so without this a failure was invisible until
   // the change quietly reverted on the next refresh.
   const [actionError, setActionError] = useState<string | null>(null);
+  // Address tapped in a message - drives the Maps/Copy sheet.
+  const [tappedAddress, setTappedAddress] = useState<string | null>(null);
   const [memberNames, setMemberNames] = useState<string[]>([]);
 
   const profilesRef = useRef<
@@ -816,6 +819,8 @@ export function ChatView() {
   );
   const handleOpenActions = useCallback((messageId: string) => setActionSheetMessageId(messageId), []);
   const handleCancelEdit = useCallback(() => setEditingMessageId(null), []);
+  // Stable so React.memo on MessageBubble isn't defeated.
+  const handleAddressTap = useCallback((address: string) => setTappedAddress(address), []);
   const resolveImageUrl = useCallback((raw: string) => resolvedImageUrls[raw] ?? null, [resolvedImageUrls]);
 
   const handleSaveEdit = useCallback(async (messageId: string, newBody: string) => {
@@ -1015,6 +1020,7 @@ export function ChatView() {
                     resolveImageUrl={resolveImageUrl}
                     memberNames={memberNames}
                     onDoubleTapReact={handleDoubleTapReact}
+                    onAddressTap={handleAddressTap}
                     onOpenActions={handleOpenActions}
                     onToggleReaction={handleToggleReaction}
                     onSaveEdit={handleSaveEdit}
@@ -1063,6 +1069,7 @@ export function ChatView() {
         memberNames={memberNames}
       />
 
+      <AddressActionSheet address={tappedAddress} onClose={() => setTappedAddress(null)} />
       <MessageActionSheet
         open={actionSheetMessageId !== null}
         onClose={() => setActionSheetMessageId(null)}

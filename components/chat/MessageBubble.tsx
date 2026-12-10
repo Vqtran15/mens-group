@@ -63,6 +63,7 @@ export const MessageBubble = memo(function MessageBubble({
   resolveImageUrl,
   memberNames = [],
   onDoubleTapReact,
+  onAddressTap,
   onOpenActions,
   onToggleReaction,
   onSaveEdit,
@@ -108,6 +109,8 @@ export const MessageBubble = memo(function MessageBubble({
   // creating a brand new closure per message on every render, which is what
   // makes wrapping this component in memo() below actually do something.
   onDoubleTapReact: (messageId: string) => void;
+  // Tapping a street address detected in the message body.
+  onAddressTap?: (address: string) => void;
   onOpenActions: (messageId: string) => void;
   onToggleReaction: (messageId: string, emoji: string) => void;
   onSaveEdit: (messageId: string, body: string) => void;
@@ -369,7 +372,7 @@ export const MessageBubble = memo(function MessageBubble({
                 )}
               >
                 <p className="whitespace-pre-wrap">
-                  {linkifyText(message.body, isOwn ? "text-white" : "text-primary", memberNames)}
+                  {linkifyText(message.body, isOwn ? "text-white" : "text-primary", memberNames, onAddressTap)}
                 </p>
               </div>
             )}
