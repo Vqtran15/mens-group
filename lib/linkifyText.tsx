@@ -8,33 +8,80 @@ const URL_REGEX = new RegExp(`(${URL_PATTERN})`, "g");
 const TRAILING_PUNCTUATION = /[.,!?;:)\]}'"]+$/;
 
 // Street addresses (US-style): house number, 1-4 street-name words, then a
-// street type, with an optional direction, unit, and "City, ST 12345" tail.
+// street type, with an optional direction, unit, and city/state/ZIP tail.
 // Deliberately conservative - it has to stay quiet on ordinary chat like
 // "2 hours drive", "7 on the way", or "3 days on the road":
 // - full street-type words (Street, Way, Drive...) must be capitalized;
 //   only the abbreviations (st, ave, rd...) are accepted in any case, since
 //   that's how people actually type "123 main st" on a phone.
-// - the city part is only taken when it ends in a 2-letter state and/or a
-//   ZIP, so "123 Main St, then lunch" doesn't swallow "then lunch".
-// [ \t] rather than \s throughout so a match never spans a line break.
+// - the city part is only taken when it ends in a state and/or a ZIP, so
+//   "123 Main St, then lunch" doesn't swallow "then lunch".
+// [ \t] rather than \s, so a match never spans a line break - except the
+// single break allowed before the city line (how Apple/Google Maps paste
+// an address), which is safe because that tail needs a state or ZIP.
 const SP = "[ \\t]+";
+
+// Case-insensitive literal without the "i" flag (the combined linkify
+// regex can't take it - @mention matching is case-sensitive).
+function anyCase(word: string): string {
+  return word.replace(/[a-z]/gi, (c) => `[${c.toUpperCase()}${c.toLowerCase()}]`).replace(/ /g, SP);
+}
+
+const STATE_NAMES = [
+  "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware",
+  "District of Columbia", "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa",
+  "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota",
+  "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey",
+  "New Mexico", "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon",
+  "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah",
+  "Vermont", "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming",
+];
+const STATE_CODES = [
+  "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN", "IA",
+  "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM",
+  "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA",
+  "WV", "WI", "WY",
+];
+// Codes that are also everyday words ("in", "or", "me", "ok"...) only
+// count in capitals - otherwise "123 Main St in the morning" would read
+// as Indiana. The rest are accepted in any case ("tx", "Tx").
+const WORDLIKE_CODES = new Set(["AL", "CO", "DE", "GA", "HI", "ID", "IN", "LA", "MA", "ME", "MI", "MO", "OH", "OK", "OR", "PA", "ND", "NE"]);
+// Longest first so "West Virginia" wins over "Virginia".
+const STATE =
+  "(?:" +
+  [
+    ...[...STATE_NAMES].sort((a, b) => b.length - a.length).map(anyCase),
+    ...STATE_CODES.map((c) => (WORDLIKE_CODES.has(c) ? c : anyCase(c))),
+  ].join("|") +
+  ")\\b";
+
 const STREET_TYPE_FULL =
   "(?:Street|Avenue|Road|Boulevard|Drive|Lane|Way|Court|Place|Parkway|Highway|Circle|Terrace|Trail|Square|Loop|Plaza|Freeway|Expressway|Crossing|Pike|Row|Alley)";
 const STREET_TYPE_ABBR =
   "(?:[Ss][Tt]|[Aa][Vv][Ee]|[Rr][Dd]|[Bb][Ll][Vv][Dd]|[Dd][Rr]|[Ll][Nn]|[Cc][Tt]|[Pp][Ll]|[Pp][Kk][Ww][Yy]|[Hh][Ww][Yy]|[Cc][Ii][Rr]|[Tt][Ee][Rr]|[Tt][Rr][Ll]|[Ss][Qq]|[Ff][Ww][Yy])";
 const FILLER_WORDS =
-  "(?:the|to|a|an|at|of|on|in|for|and|or|with|from|by|my|our|your|his|her|their|is|are|was|we|i|you|it|me|us|saw|see|go|went)";
+  "(?:the|to|a|an|at|of|on|in|for|and|or|with|from|by|my|our|your|his|her|their|is|are|was|we|i|you|it|me|us|saw|see|go|went|so|then|but|if|this|that|tomorrow|today|tonight)";
+const WORD = "[A-Za-z0-9][A-Za-z0-9.'-]*";
+const CITY_WORD = `(?!${FILLER_WORDS}\\b)[A-Za-z][A-Za-z.'-]*`;
+const CITY = `${CITY_WORD}(?:${SP}${CITY_WORD}){0,2}`;
+const ZIP = "\\d{5}(?:-\\d{4})?\\b";
+// Between the street and the locality: a comma and/or spaces, or a single
+// line break.
+const LOCALITY_SEP = `(?:,?[ \\t]*\\r?\\n[ \\t]*|,?${SP})`;
 const ADDRESS_PATTERN =
   `\\b\\d{1,6}[A-Za-z]?` + // house number (123, 123B)
   // Street-name words, excluding the little words that glue an ordinary
   // sentence together ("2 kids saw the Dr", "3 chairs to the Court") -
   // real street names essentially never contain them.
-  `(?:${SP}(?!${FILLER_WORDS}\\b)[A-Za-z0-9][A-Za-z0-9.'-]*){1,4}?` +
+  `(?:${SP}(?!${FILLER_WORDS}\\b)${WORD}){1,4}?` +
   `${SP}(?:${STREET_TYPE_FULL}|${STREET_TYPE_ABBR})\\b\\.?` +
   `(?:${SP}(?:N|S|E|W|NE|NW|SE|SW)\\b\\.?)?` + // trailing direction
   `(?:,?${SP}(?:[Aa]pt|[Aa]partment|[Ss]uite|[Ss]te|[Uu]nit|#)\\.?[ \\t]*[A-Za-z0-9-]+)?` + // unit
-  `(?:,?${SP}[A-Z][A-Za-z.'-]*(?:${SP}[A-Z][A-Za-z.'-]*){0,3},?${SP}[A-Z]{2}\\b(?:${SP}\\d{5}(?:-\\d{4})?)?` + // City, ST 12345
-  `|,?${SP}\\d{5}(?:-\\d{4})?\\b)?`; // or just a ZIP
+  `(?:${LOCALITY_SEP}(?:` +
+  `${CITY},?${SP}${STATE}(?:,?${SP}${ZIP})?` + // City, ST [12345]
+  `|${CITY},?${SP}${ZIP}` + // City 12345
+  `|${ZIP}` + // just a ZIP
+  `)(?:,?${SP}(?:USA|U\\.S\\.A\\.|United States)\\b)?)?`;
 const ADDRESS_EXACT = new RegExp(`^${ADDRESS_PATTERN}$`);
 // A sentence-ending period/comma after the address isn't part of it.
 const ADDRESS_TRAILING = /[.,]+$/;
@@ -97,7 +144,10 @@ export function linkifyText(
     if (onAddressTap && ADDRESS_EXACT.test(part)) {
       const trailingMatch = part.match(ADDRESS_TRAILING);
       const trailing = trailingMatch ? trailingMatch[0] : "";
-      const address = trailing ? part.slice(0, part.length - trailing.length) : part;
+      const display = trailing ? part.slice(0, part.length - trailing.length) : part;
+      // A pasted two-line address ("123 Main St\nAustin, TX") becomes one
+      // line for copying and the Maps search.
+      const address = display.replace(/,?[ \t]*\r?\n[ \t]*/g, ", ");
       // Stops pointer events too, not just click: the bubble's double-tap
       // (react) and long-press (actions) gestures listen on pointerdown/up,
       // so a tap here would otherwise also count toward those.
@@ -126,7 +176,7 @@ export function linkifyText(
             }}
             className={cn("cursor-pointer underline underline-offset-2", linkClassName)}
           >
-            {address}
+            {display}
           </span>
           {trailing}
         </span>
