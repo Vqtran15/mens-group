@@ -45,15 +45,14 @@ const STATE_CODES = [
 // Codes that are also everyday words ("in", "or", "me", "ok"...) only
 // count in capitals - otherwise "123 Main St in the morning" would read
 // as Indiana. The rest are accepted in any case ("tx", "Tx").
-const WORDLIKE_CODES = new Set(["AL", "CO", "DE", "GA", "HI", "ID", "IN", "LA", "MA", "ME", "MI", "MO", "OH", "OK", "OR", "PA", "ND", "NE"]);
-// Longest first so "West Virginia" wins over "Virginia".
-const STATE =
-  "(?:" +
-  [
-    ...[...STATE_NAMES].sort((a, b) => b.length - a.length).map(anyCase),
-    ...STATE_CODES.map((c) => (WORDLIKE_CODES.has(c) ? c : anyCase(c))),
-  ].join("|") +
-  ")\\b";
+// MS/MT too: "Ms Jones", "Mt Bonnell".
+const WORDLIKE_CODES = new Set(["AL", "CO", "DE", "GA", "HI", "ID", "IN", "LA", "MA", "ME", "MI", "MO", "MS", "MT", "OH", "OK", "OR", "PA", "ND", "NE"]);
+const STATE_CODE = "(?:" + STATE_CODES.map((c) => (WORDLIKE_CODES.has(c) ? c : anyCase(c))).join("|") + ")\\b";
+// Longest first so "West Virginia" wins over "Virginia". Several double as
+// people's names ("call Georgia", "ask Virginia"), so a full name only
+// counts after a comma or before a ZIP - see the locality alternatives.
+const STATE_NAME =
+  "(?:" + [...STATE_NAMES].sort((a, b) => b.length - a.length).map(anyCase).join("|") + ")\\b";
 
 const STREET_TYPE_FULL =
   "(?:Street|Avenue|Road|Boulevard|Drive|Lane|Way|Court|Place|Parkway|Highway|Circle|Terrace|Trail|Square|Loop|Plaza|Freeway|Expressway|Crossing|Pike|Row|Alley)";
@@ -78,7 +77,9 @@ const ADDRESS_PATTERN =
   `(?:${SP}(?:N|S|E|W|NE|NW|SE|SW)\\b\\.?)?` + // trailing direction
   `(?:,?${SP}(?:[Aa]pt|[Aa]partment|[Ss]uite|[Ss]te|[Uu]nit|#)\\.?[ \\t]*[A-Za-z0-9-]+)?` + // unit
   `(?:${LOCALITY_SEP}(?:` +
-  `${CITY},?${SP}${STATE}(?:,?${SP}${ZIP})?` + // City, ST [12345]
+  `${CITY},?${SP}${STATE_CODE}(?:,?${SP}${ZIP})?` + // City, ST [12345]
+  `|${CITY},${SP}${STATE_NAME}(?:,?${SP}${ZIP})?` + // City, Texas [12345]
+  `|${CITY}${SP}${STATE_NAME},?${SP}${ZIP}` + // City Texas 12345
   `|${CITY},?${SP}${ZIP}` + // City 12345
   `|${ZIP}` + // just a ZIP
   `)(?:,?${SP}(?:USA|U\\.S\\.A\\.|United States)\\b)?)?`;
