@@ -65,7 +65,15 @@ self.addEventListener("push", (event) => {
       // Rejects (e.g. not installed as a home-screen app) if the badge
       // can't be set - not fatal, so swallow it instead of an unhandled
       // rejection.
-      if (openClients.length === 0 && data.url === "/chat" && "setAppBadge" in navigator) {
+      // Update: only a *visible* window counts now, not any open one. A
+      // backgrounded iOS PWA is often suspended - still listed as a client,
+      // but its Realtime socket is dead, so it never sets the badge either
+      // and nothing did. The app also no longer marks chat seen while hidden
+      // (see markChatSeen in UnreadIndicatorContext), so a badge set while
+      // no window is visible stays correct until the app is actually viewed,
+      // and the race described above only applies to a visible window.
+      const anyVisible = openClients.some((c) => c.visibilityState === "visible");
+      if (!anyVisible && data.url === "/chat" && "setAppBadge" in navigator) {
         await navigator.setAppBadge(1).catch(() => {});
       }
       await self.registration.showNotification(title, options);

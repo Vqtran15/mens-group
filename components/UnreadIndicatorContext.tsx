@@ -78,6 +78,13 @@ export function UnreadIndicatorProvider({ children }: { children: React.ReactNod
   // reference on every provider render would otherwise fire that effect's
   // cleanup/setup on every unrelated re-render too.
   const markChatSeen = useCallback(() => {
+    // Only counts as "seen" when the app is actually on screen. ChatView
+    // calls this whenever a new message lands, and a backgrounded app left
+    // on the chat screen keeps receiving realtime messages for a while -
+    // without this guard it would mark them read (and clear the badge and
+    // close the notification) before you ever looked. Returning to the
+    // foreground calls this again (see handleVisible) once it's visible.
+    if (document.visibilityState !== "visible") return;
     if (groupIdRef.current) {
       localStorage.setItem(chatSeenKey(groupIdRef.current), new Date().toISOString());
     }
@@ -155,7 +162,10 @@ export function UnreadIndicatorProvider({ children }: { children: React.ReactNod
             if (
               row.group_id === groupIdRef.current &&
               row.created_by !== userIdRef.current &&
-              !chatOpenRef.current
+              // Chat open but the app backgrounded still counts as unread -
+              // nobody is looking at it, and markChatSeen() above now
+              // declines to mark it seen until the app is visible again.
+              (!chatOpenRef.current || document.visibilityState !== "visible")
             ) {
               setChatUnread(true);
             }
